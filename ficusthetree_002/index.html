@@ -1703,8 +1703,8 @@ function updateFlight(t,dt,flying,moving,clearance){
   plume.material.opacity=1-phase
  }
 }
-// Follow the saucer's actual path through turns and climbs, independent of its M1 spin.
-function createRushTrail(){
+// Sample each character's path in world space so the ribbon follows turns and jumps.
+function createRushTrail({colors,opacity,anchor}){
  const lifetime=.65,capacity=80,path=[]
  const geometry=new T.BufferGeometry(),indices=[]
  const position=new T.BufferAttribute(new Float32Array(capacity*6),3).setUsage(T.DynamicDrawUsage)
@@ -1714,16 +1714,15 @@ function createRushTrail(){
  geometry.setIndex(indices)
  const paint=texture(c=>{
   const across=c.createLinearGradient(0,0,512,0)
-  for(const [stop,color] of [[0,'#ff670000'],[.1,'#ff7400'],[.16,'#ffbd4a'],[.22,'#ff7000'],[.5,'#ff8b14'],[.78,'#ff7000'],[.84,'#ffbd4a'],[.9,'#ff7400'],[1,'#ff670000']]){
-   across.addColorStop(stop,color)
-  }
+  const stops=[0,.1,.16,.22,.5,.78,.84,.9,1]
+  stops.forEach((stop,i)=>across.addColorStop(stop,colors[Math.min(i,8-i)]))
   c.fillStyle=across;c.fillRect(0,0,512,512)
   const fade=c.createLinearGradient(0,512,0,0)
   fade.addColorStop(0,'transparent');fade.addColorStop(.75,'white');fade.addColorStop(1,'white')
   c.globalCompositeOperation='destination-in';c.fillStyle=fade;c.fillRect(0,0,512,512)
  })
  const ribbon=mesh(scene,geometry,new T.MeshBasicMaterial({
-  map:paint,transparent:true,opacity:.78,depthWrite:false,side:T.DoubleSide,forceSinglePass:true
+  map:paint,transparent:true,opacity,depthWrite:false,side:T.DoubleSide,forceSinglePass:true
  }),0,0,0)
  ribbon.frustumCulled=false;ribbon.visible=false
  const point=new T.Vector3(),side=new T.Vector3(),view=new T.Vector3(),previous=new T.Vector3()
@@ -1731,7 +1730,7 @@ function createRushTrail(){
  function update(t,active){
   while(path.length&&t-path[0].time>=lifetime)path.shift()
   if(active){
-   point.copy(p);point.y+=characters[pizzalien].position.y+.99
+   anchor(point)
    if(!path.length||point.distanceToSquared(path.at(-1).pos)>.0144){
     if(path.length===capacity)path.shift()
     path.push({pos:point.clone(),time:t})
@@ -1760,7 +1759,14 @@ function createRushTrail(){
  }
  return {update,clear}
 }
-const rushTrail=createRushTrail()
+const rushTrail=createRushTrail({
+ colors:['#ff670000','#ff7400','#ffbd4a','#ff7000','#ff8b14'],opacity:.78,
+ anchor(point){point.copy(p);point.y+=characters[pizzalien].position.y+.99}
+})
+const finTrail=createRushTrail({
+ colors:['#005aff00','#0866ff','#95eaff','#0664ff','#13a3ff'],opacity:.8,
+ anchor(point){tail.getWorldPosition(point)}
+})
 let page=0,market=null,nearbyMarket=null
 const browse=document.getElementById('browse'),shopTitle=document.getElementById('shopTitle')
 const pager=document.getElementById('pager'),doneBtn=document.getElementById('doneBtn')
@@ -2554,6 +2560,7 @@ const tentacles=createTentacles()
 function clearPower(){
  meltFloor()
  rushTrail.clear()
+ finTrail.clear()
  thornBurst.clear()
  tentacles.clear()
  buried=false;powerEnd=0;ripple.visible=mound.visible=shot.visible=false
@@ -2811,6 +2818,7 @@ function frame(){
  cam.position.set(p.x,7.95*dist+p.y*.52+elevation*.67,p.z+15.3*dist)
  cam.lookAt(p.x,2.29*dist+p.y*.52+elevation*.37+skyLift,p.z)
  rushTrail.update(t,save.active===pizzalien&&t<powerEnd)
+ finTrail.update(t,save.active===0&&moving&&t<powerEnd)
  fireworks.update(now,Math.min(devicePixelRatio,touchMode.matches?1.2:1.5))
  r.render(scene,cam)
 }
