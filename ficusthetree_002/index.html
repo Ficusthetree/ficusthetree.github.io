@@ -2413,22 +2413,18 @@ function createThornBurst(){
 }
 const thornBurst=createThornBurst()
 
-// The swipe and grab share two batches of segments, including the suction cups.
+// The swipe and grab share the same coral-colored arm segments.
 function createTentacles(){
  const reach=7.5,limit=4,segments=48
- function batch(color,count){
-  const mesh=new T.InstancedMesh(new T.SphereGeometry(1,10,7),
-   new T.MeshStandardMaterial({color,roughness:.36}),count)
-  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  mesh.frustumCulled=false;mesh.visible=false;mesh.castShadow=true
-  scene.add(mesh)
-  return mesh
- }
- const arms=batch(0xff695d,(limit+2)*segments),cups=batch(0xffdfaa,(limit+2)*segments/3)
+ const arms=new T.InstancedMesh(new T.SphereGeometry(1,10,7),
+  new T.MeshStandardMaterial({color:0xff695d,roughness:.36}),(limit+2)*segments)
+ arms.instanceMatrix.setUsage(T.DynamicDrawUsage)
+ arms.frustumCulled=false;arms.visible=false;arms.castShadow=true
+ scene.add(arms)
  const legs=extras[3].parts
  const transform=new T.Object3D(),point=new T.Vector3(),last=new T.Vector3()
  let strands=[],start=0
- function clear(){arms.visible=cups.visible=false;strands=[];legs.forEach(l=>l.visible=true)}
+ function clear(){arms.visible=false;strands=[];legs.forEach(l=>l.visible=true)}
  function cast(){
   start=time
   const targets=people.filter(d=>d.health&&d.o.visible&&d.o.position.distanceTo(p)<=reach)
@@ -2463,23 +2459,17 @@ function createTentacles(){
    resolve(q,0,0,.7)
   }
  }
- // Both attacks start at the underside. Only lift an arm once the entire
- // segment (including the suction cups) is outside the head's silhouette.
+ // Both attacks start underneath the head and lift only after clearing it.
  function trace(x,height,z){
   const dist=Math.hypot(x,z)
   const belly=p.y+characters[6].position.y+.66-.29*smooth(dist,.24,.79)
   point.set(p.x+x,Math.max(.035,T.MathUtils.lerp(belly,height,smooth(dist,1.15,2.38))),p.z+z)
  }
- function segment(j,radius){
+ function segment(radius){
   transform.position.lerpVectors(last,point,.5)
   transform.lookAt(point)
   transform.scale.set(radius,radius,radius+point.distanceTo(last)*.67)
   transform.updateMatrix();arms.setMatrixAt(arms.count++,transform.matrix)
-  if(j%3===1){
-   transform.position.y+=radius*.89
-   transform.scale.setScalar(radius*.46)
-   transform.updateMatrix();cups.setMatrixAt(cups.count++,transform.matrix)
-  }
   last.copy(point)
  }
  function swipe(age){
@@ -2508,20 +2498,20 @@ function createTentacles(){
     const height=p.y+.26+reach*(.84+side*.2+.12*Math.sin(Math.PI*u))
     const dist=.32+(length-.32)*u
     trace(dist*Math.sin(angle),height,dist*Math.cos(angle))
-    segment(j,.154+reach*(.05-.09*u+.078*smooth(u,.89,1)))
+    segment(.154+reach*(.05-.09*u+.078*smooth(u,.89,1)))
    }
   }
  }
  function draw(t){
   const swipeAge=action?.kind===6?t-action.start:1
   const swiping=swipeAge<.6
-  arms.visible=cups.visible=false
+  arms.visible=false
   if(save.active!==6)return
   legs.forEach((l,k)=>l.visible=!(swiping&&(k===1||k===7)))
   if(!strands.length&&!swiping)return
   const age=t-start,extend=smooth(age,0,.29)*(1-smooth(age,1.16,1.55))
   const wrap=smooth(age,.27,.49)*(1-smooth(age,1.02,1.23))
-  arms.count=cups.count=0
+  arms.count=0
   if(swiping)swipe(swipeAge)
   for(const {d,end,side} of strands){
    if(d)end.copy(d.o.position)
@@ -2547,11 +2537,11 @@ function createTentacles(){
     trace(T.MathUtils.lerp((.32+u)*rx,along*nx+across*nz,blend),
       T.MathUtils.lerp(y,end.y+.72,smooth(v,.34,1))+angle*.086,
       T.MathUtils.lerp((.32+u)*rz,along*nz-across*nx,blend))
-    segment(j,T.MathUtils.lerp(.135,.18-.086*u,extend))
+    segment(T.MathUtils.lerp(.135,.18-.086*u,extend))
    }
   }
-  arms.visible=cups.visible=swiping||extend>.001
-  arms.instanceMatrix.needsUpdate=cups.instanceMatrix.needsUpdate=true
+  arms.visible=swiping||extend>.001
+  arms.instanceMatrix.needsUpdate=true
  }
  return {cast,pull,draw,clear}
 }
