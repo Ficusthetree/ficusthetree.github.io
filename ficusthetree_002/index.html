@@ -1484,13 +1484,47 @@ function eyes(parent,x,y,z,size=.2){
 function grinAt(o,y,z){
  tube(o,black,[[-.19,y,z],[0,y-.09,z+.03],[.19,y,z]],.034)
 }
+function bananaPeel(){
+ // Bend a closed sphere along an arc, keeping the normals smooth around both tips.
+ const peel=new T.SphereGeometry(1,32,32),{position,normal}=peel.attributes
+ const width=.49,bend=.86
+ for(let i=0;i<position.count;i++){
+  const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+  const angle=.74+bend*y,radius=1.235+width*x
+  const s=Math.sin(angle),c=Math.cos(angle),ny=width*y/(bend*radius)
+  position.setXYZ(i,radius*s-.865,2.24-radius*c,width*z)
+  normal.setXYZ(i,x*s+ny*c,ny*s-x*c,z)
+ }
+ peel.normalizeNormals()
+ return peel
+}
+function fitBananaLegs({rig,legs}){
+ const up=new T.Vector3(0,1,0),offset=new T.Vector3()
+ const joints=legs.map((boot,k)=>({
+  boot,shin:cyl(boot,black,0,0,0,.125,.13,1),
+  hip:k?new T.Vector3(.2,1.26,0):new T.Vector3(-.33,1,0)
+ }))
+ // The boots step independently while the body leans forward to cast.
+ function pose(){
+  rig.updateMatrix()
+  for(const {boot,shin,hip} of joints){
+   offset.copy(hip).applyMatrix4(rig.matrix).sub(boot.position)
+   offset.y-=.22
+   shin.position.set(0,.22,0).addScaledVector(offset,.5)
+   shin.scale.y=offset.length()
+   shin.quaternion.setFromUnitVectors(up,offset.normalize())
+  }
+ }
+ pose()
+ return pose
+}
 for(const [j,[name,price,damage,verb,power,color]] of additions.entries()){
  const o=group(body,0,0,0),rig=group(o,0,0,0),legs=[],parts=[]
  characters.push(o);names.push(name);prices.push(price);damages.push(damage);verbs.push(verb);powers.push(power)
  extras.push({o,rig,legs,parts,color})
  if(j===0||j===2||j===4)for(const s of [-1,1]){
- const boot=group(o,s*.43,0,0);legs.push(boot)
- cyl(boot,black,0,.39,0,.125,.13,.52)
+ const boot=group(o,s*(j===4?.36:.43),0,0);legs.push(boot)
+ if(j!==4)cyl(boot,black,0,.39,0,.125,.13,.52)
  ball(boot,j===4?0x69309a:0xf24b44,0,.19,.1,.31,.21,.43)
  }
  if(j===0){
@@ -1549,15 +1583,20 @@ for(const [j,[name,price,damage,verb,power,color]] of additions.entries()){
  for(let k=0;k<2;k++)cyl(rig,0x823617,.43+k*.21,2.68,0,.038,.038,1.09).rotation.z=-.4-k*.12
  }
  if(j===4){
- tube(rig,color,[[-.82,.6,0],[-.19,.87,0],[.27,1.4,0],[.39,2.12,0]],.426)
- ball(rig,0x643123,-.88,.57,0,.2)
- eyes(rig,.22,1.51,.41,.17)
- cyl(rig,white,.12,1.07,.45,.38,.025,.69)
+ mesh(rig,bananaPeel(),color,0,0,0)
+ ball(rig,0x643123,-1,1.015,0,.11,.13,.13)
+ extras[j].poseLegs=fitBananaLegs(extras[j])
+ eyes(group(rig,.13,0,0),.21,1.53,.44,.17)
+ cyl(rig,white,.13,1.025,.45,.37,.025,.67).scale.z=.48
  ring(rig,0x5328a7,.36,2.07,0,.7,.135)
  cyl(rig,0x6931c4,.24,2.5,0,.02,.68,1.13).rotation.z=.32
  ball(rig,0xffdb2b,.06,3.04,0,.125)
- cyl(rig,0x80401e,-1,1.26,.22,.07,.07,1.87)
- parts.push(ball(rig,0x52f3ff,-1,2.26,.22,.243))
+ const staff=group(rig,-1.17,1.24,.69)
+ tube(staff,0x69309a,[[.74,-.08,-.46],[.4,-.15,-.18],[.07,0,0]],.112)
+ ball(staff,color,0,0,0,.17,.16,.16)
+ ball(staff,color,.08,.07,.1,.085)
+ cyl(staff,0x80401e,0,-.03,0,.07,.07,1.98)
+ parts.push(ball(staff,0x52f3ff,0,1.02,0,.243))
  }
  if(j===5){
  ball(rig,0x6434bc,0,1.37,0,.99)
@@ -2686,7 +2725,7 @@ function updatePowers(t,moving,water){
  rig.rotation.x=(i===3||i===7)?.28*swing:0
  rig.scale.setScalar(i===6?1:1+.065*swing)
  if(i===3){throwToast(age);return}
- if(i===7){castOrb(age,parts[0]);return}
+ if(i===7){extras[i-3].poseLegs();castOrb(age,parts[0]);return}
  if(i===6){
   const afloat=water&&grounded
   o.position.y=afloat?-.47+.055*Math.sin(t*3):o.position.y
