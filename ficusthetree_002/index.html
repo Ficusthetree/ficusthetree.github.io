@@ -1465,7 +1465,7 @@ const additions=[
  ['Pizzalien',32,34,'spin','Saucer rush',0xff7632],
  ['Catctus',48,39,'prick','Thorn burst',0x30e792],
  ['Octonoodle',70,45,'swipe','Tentacle Grab',0xff9ea7],
- ['Bananadalf',100,52,'shoot orbs','Peel storm',0xffda22],
+ ['Bananadalf',100,52,'shoot orbs','Peeling banana',0xffda22],
  ['Orb Majesty',150,62,'beam','Gravity pulse',0xbd82ff]
 ]
 const characters=[shark,crab,penguin],names=['Tralalero','Captain Crab','Pippin'],prices=[0,6,12]
@@ -1484,9 +1484,9 @@ function eyes(parent,x,y,z,size=.2){
 function grinAt(o,y,z){
  tube(o,black,[[-.19,y,z],[0,y-.09,z+.03],[.19,y,z]],.034)
 }
-function bananaPeel(){
+function bananaPeel(peel=new T.SphereGeometry(1,32,32)){
  // Bend a closed sphere along an arc, keeping the normals smooth around both tips.
- const peel=new T.SphereGeometry(1,32,32),{position,normal}=peel.attributes
+ const {position,normal}=peel.attributes
  const width=.49,bend=.86
  for(let i=0;i<position.count;i++){
   const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
@@ -1583,7 +1583,7 @@ for(const [j,[name,price,damage,verb,power,color]] of additions.entries()){
  for(let k=0;k<2;k++)cyl(rig,0x823617,.43+k*.21,2.68,0,.038,.038,1.09).rotation.z=-.4-k*.12
  }
  if(j===4){
- mesh(rig,bananaPeel(),color,0,0,0)
+ extras[j].fruit=mesh(rig,bananaPeel(),color,0,0,0)
  ball(rig,0x643123,-1,1.015,0,.11,.13,.13)
  extras[j].poseLegs=fitBananaLegs(extras[j])
  eyes(group(rig,.13,0,0),.21,1.53,.44,.17)
@@ -1602,11 +1602,19 @@ for(const [j,[name,price,damage,verb,power,color]] of additions.entries()){
  parts.push(ball(staff,0x52f3ff,0,1.02,0,.243))
  }
  if(j===5){
- ball(rig,0x6434bc,0,1.37,0,.99)
- ball(rig,white,0,1.42,.51,.77)
- ball(rig,0x23d6ef,0,1.42,1.15,.42,.42,.2)
- ball(rig,black,0,1.42,1.31,.259,.259,.105)
- ball(rig,white,.08,1.51,1.41,.082)
+ // Paint one flat eye on the sphere, compensating for the 2:1 UV stretch.
+ const face=texture(c=>{
+  c.fillStyle='#6434bc';c.fillRect(0,0,512,512)
+  c.translate(128,248);c.scale(1,2)
+  function dot(x,y,r,color){
+   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill()
+  }
+  dot(0,0,72,'#fffaf6')
+  dot(0,0,36,'#23d6ef')
+  dot(0,0,22,'#291626')
+  dot(7,-8,7,'#fffaf6')
+ })
+ mesh(rig,new T.SphereGeometry(.99,64,40),new T.MeshStandardMaterial({map:face,roughness:.68}),0,1.37,0)
  const orbit=group(rig,0,1.2,0);orbit.rotation.z=.32;parts.push(orbit)
  ring(orbit,0xffc732,0,0,0,1.45,.071);ball(orbit,pink,1.45,0,0,.216)
  cyl(rig,0xffc01c,0,2.3,0,.67,.55,.32)
@@ -2589,12 +2597,127 @@ function createTentacles(){
 }
 const tentacles=createTentacles()
 
+function createPeelingBanana(){
+ const {rig,fruit}=extras[4],skin=fruit.material.color.clone(),flesh=new T.Color(0xffefba)
+ const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.48,emissive:0x271400})
+ const pool=[],struck=new Set(),point=new T.Vector3()
+ let start=0,count=0
+
+ // Each strip starts wrapped around the same curved surface as the fruit.
+ // Its second shape is a curled ribbon with a pale lining and a dark stem.
+ function makeStrip(){
+  const shape=new T.SphereGeometry(1,16,24),pos=shape.attributes.position
+  const open=pos.clone(),colors=[],yellow=new T.Color(0xffc10a),inside=new T.Color(0xffdf68)
+  const edge=new T.Color(0xfba704),tip=new T.Color(0x783914)
+  for(let i=0;i<pos.count;i++){
+   const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),a=y*1.37
+   const depth=.085*z+.105*x*x
+   open.setXYZ(i,.37*x,(.84-depth)*Math.cos(a)-.49,(.99-depth)*Math.sin(a))
+   const color=y>.94?tip:Math.abs(z)<.24?edge:z<0?inside:yellow
+   colors.push(...color.toArray())
+  }
+  shape.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  pos.setUsage(T.DynamicDrawUsage)
+  const strip=mesh(rig,shape,material,0,0,0)
+  strip.visible=false;strip.castShadow=true;strip.frustumCulled=false
+  return {strip,unit:pos.clone(),closed:pos.clone(),open,origin:new T.Vector3(),
+   end:new T.Vector3(),out:new T.Vector3(),rotation:new T.Quaternion()}
+ }
+ function wrap(b,yaw){
+  const {strip,unit,closed}=b,pos=strip.geometry.attributes.position
+  const dx=Math.sin(yaw),dz=Math.cos(yaw)
+  rig.add(strip);strip.visible=true;strip.scale.setScalar(1)
+  strip.position.set(-.16+1.36*dx,.94,1.36*dz)
+  strip.rotation.set(0,yaw,0);strip.updateMatrix()
+  for(let i=0;i<pos.count;i++){
+   const y=unit.getY(i),w=Math.sqrt(Math.max(0,1-y*y))
+   const angle=yaw+Math.PI/count*unit.getX(i)/(w||1)
+   const r=1.025*w+.11*unit.getZ(i)
+   pos.setXYZ(i,r*Math.sin(angle),y,r*Math.cos(angle))
+  }
+  bananaPeel(strip.geometry).applyMatrix4(strip.matrix.clone().invert())
+  closed.copyArray(pos.array)
+ }
+ function unfurl({strip,unit,closed,open},progress){
+  const pos=strip.geometry.attributes.position
+  for(let i=0;i<pos.count;i++){
+   // Roll outward from under the brim, leaving the bottom attached until last.
+   const delay=.24*(1-unit.getY(i)),u=smooth(progress,delay,delay+.52)
+   point.fromBufferAttribute(closed,i)
+   pos.setXYZ(i,point.x+(open.getX(i)-point.x)*u,
+    point.y+(open.getY(i)-point.y)*u-.08*Math.sin(u*Math.PI),
+    point.z+(open.getZ(i)-point.z)*u)
+  }
+  pos.needsUpdate=true
+  strip.geometry.computeVertexNormals()
+ }
+ function clear(){
+  for(let k=0;k<count;k++)pool[k].strip.visible=false
+  count=0;struck.clear();fruit.material.color.copy(skin)
+ }
+ function cast(){
+  clear();start=time
+  const targets=people.filter(d=>d.health&&d.o.visible&&d.o.position.distanceTo(p)<=6.5)
+  count=Math.max(4,targets.length)
+  for(let k=0;k<count;k++){
+   const b=pool[k]??=makeStrip(),yaw=(k+.5)*2*Math.PI/count
+   wrap(b,yaw)
+   b.target=targets.length?targets[k%targets.length]:null
+   b.delay=.042*(k%4);b.launched=false;b.landed=false
+   if(!b.target){
+    const a=facing+yaw
+    b.end.set(p.x+3.7*Math.sin(a),0,p.z+3.7*Math.cos(a))
+    b.end.y=floorAt(b.end.x,b.end.z)+.42
+   }
+  }
+ }
+ function update(t){
+  if(!count)return
+  const age=t-start
+  if(t>=powerEnd){clear();return}
+  fruit.material.color.lerpColors(skin,flesh,smooth(age,0,.25)*(1-smooth(age,1.34,1.92)))
+  for(let k=0;k<count;k++){
+   const b=pool[k],{strip,target,end}=b,elapsed=age-b.delay
+   if(!b.launched){
+    unfurl(b,elapsed/.46)
+    if(elapsed<.46)continue
+    // Detach in world space so running or turning cannot drag a flying peel.
+    scene.attach(strip);b.launched=true
+    b.origin.copy(strip.position);b.rotation.copy(strip.quaternion)
+    b.out.set(0,0,1).applyQuaternion(b.rotation).setY(0).normalize()
+    if(k===0)tone(515)
+   }
+   if(target)target.o.localToWorld(end.set(0,target.o.visible?2.28:.42,0))
+   const u=Math.min(1,(elapsed-.46)/.86),rise=4*u*(1-u)
+   // Fan out past the brim before curving back over the target.
+   strip.position.lerpVectors(b.origin,end,smooth(u,.05,.94)).addScaledVector(b.out,rise*(.38+3.5*(1-u)**2))
+   strip.position.y+=3.65*rise
+   strip.quaternion.copy(b.rotation)
+   strip.rotateY(.23*k*smooth(u,.15,.93))
+   strip.rotateX(-2*Math.PI*smooth(u,0,.92));strip.rotateZ(.55*rise)
+   if(u<1)continue
+   if(!b.landed){
+    b.landed=true
+    if(target?.health&&!struck.has(target)){
+     struck.add(target);hit(target);target.kick.multiplyScalar(2)
+     burst(point.copy(end).setY(end.y+.31),7)
+    }
+   }
+   const shrink=smooth(elapsed,1.48,1.83)
+   strip.scale.setScalar(1-shrink);strip.visible=shrink<1
+  }
+ }
+ return {cast,update,clear}
+}
+const peelingBanana=createPeelingBanana()
+
 function clearPower(){
  meltFloor()
  rushTrail.clear()
  finTrail.clear()
  thornBurst.clear()
  tentacles.clear()
+ peelingBanana.clear()
  buried=false;powerEnd=0;ripple.visible=mound.visible=shot.visible=false
  crab.position.y=0;shark.rotation.x=0
  for(const {o,rig} of extras){o.position.y=0;rig.rotation.set(0,0,0);rig.scale.setScalar(1)}
@@ -2617,20 +2740,17 @@ function usePower(){
  if(time<powerReady)return
  const i=save.active
  if(i===1&&(!grounded||p.y>.01)){powerLabel.textContent='Stand on sand';return}
- powerReady=time+7;powerEnd=time+[2.7,3.6,5,.9,2.6,1,1.55,1,1][i]
+ powerReady=time+7;powerEnd=time+[2.7,3.6,5,.9,2.6,1,1.55,2,1][i]
  tone(330)
  if(i===1){buried=true;action=null;jumpBuffer=0}
  if(i===3){vy=wardrobe.jumpSpeed(13);grounded=false;grace=0;blast(4.5,0xa5ed48)}
  if(i===2)freezeFloor()
  if(i===5)thornBurst.cast()
  if(i===6)tentacles.cast()
- if(i>=7){
- const radius=i===7?6.5:7
- blast(radius,additions[i-3][5])
- for(const d of people)if(d.health&&d.o.position.distanceTo(p)<=radius){
- if(i===8)d.kick.multiplyScalar(-2.4)
- if(i===7)d.kick.multiplyScalar(2)
- }
+ if(i===7)peelingBanana.cast()
+ if(i===8){
+ blast(7,additions[i-3][5])
+ for(const d of people)if(d.health&&d.o.position.distanceTo(p)<=7)d.kick.multiplyScalar(-2.4)
  }
 }
 actionButton(powerBtn,usePower)
@@ -2728,7 +2848,7 @@ function updatePowers(t,moving,water){
  rig.rotation.x=(i===3||i===7)?.28*swing:0
  rig.scale.setScalar(i===6?1:1+.065*swing)
  if(i===3){throwToast(age);return}
- if(i===7){extras[i-3].poseLegs();castOrb(age,parts[0]);return}
+ if(i===7){extras[i-3].poseLegs();castOrb(age,parts[0]);peelingBanana.update(t);return}
  if(i===6){
   const afloat=water&&grounded
   o.position.y=afloat?-.47+.055*Math.sin(t*3):o.position.y
