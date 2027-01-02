@@ -1588,9 +1588,12 @@ for(const [j,[name,price,damage,verb,power,color]] of additions.entries()){
  extras[j].poseLegs=fitBananaLegs(extras[j])
  eyes(group(rig,.13,0,0),.21,1.53,.44,.17)
  cyl(rig,white,.13,1.025,.45,.37,.025,.67).scale.z=.48
- ring(rig,0x5328a7,.36,2.07,0,.7,.135)
- cyl(rig,0x6931c4,.24,2.5,0,.02,.68,1.13).rotation.z=.32
- ball(rig,0xffdb2b,.06,3.04,0,.125)
+ const hat=group(rig,.36,2.07,0),lean=-.3,height=.97
+ ring(hat,0x5328a7,0,0,0,.7,.135)
+ // Lean the point toward the pom-pom while keeping the base level inside the brim.
+ const crown=cyl(hat,0x6931c4,lean/2,height/2,0,.02,.68,height)
+ crown.geometry.applyMatrix4(new T.Matrix4().makeShear(0,0,lean/height,0,0,0))
+ ball(hat,0xffdb2b,lean,height,0,.125)
  const staff=group(rig,-1.17,1.24,.69)
  tube(staff,0x69309a,[[.74,-.08,-.46],[.4,-.15,-.18],[.07,0,0]],.112)
  ball(staff,color,0,0,0,.17,.16,.16)
