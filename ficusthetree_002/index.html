@@ -6,7 +6,8 @@
 aside,footer,button,b,#score{display:flex;align-items:center;justify-content:center;gap:10px}aside{right:3vw;top:4vh}button,b,#score,footer,#win{background:#fffaf0;border:3px solid;border-radius:40px;box-shadow:0 4px #392644}button{font:inherit;color:inherit;height:50px;width:50px;cursor:pointer}button:hover,b.on{background:#ffcd50;transform:translateY(2px)}#score{height:50px;padding:0 16px 0 10px;font-size:23px}svg{width:26px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.5;fill:none}#score svg{width:32px;fill:#ffce33;stroke-width:1.8}footer{bottom:5vh;left:50%;transform:translateX(-50%);padding:12px 22px;gap:6px}b{border-width:2px;border-radius:9px;height:33px;min-width:33px;box-shadow:0 3px;background:#a1ece3;font:18px f;cursor:pointer}span{margin:0 6px}i{border-left:2px solid #dccfc4;height:26px;margin:0 8px}b:last-of-type{background:#ffcbdb;padding:0 11px}#win{top:26%;left:50%;transform:translateX(-50%);padding:16px 28px;white-space:nowrap;font-size:26px}
 @media(max-width:650px){footer{padding:9px;gap:4px;font-size:14px}span,i{margin:0 2px}aside{gap:5px}button,#score{height:40px;font-size:17px;padding:5px;gap:4px}button{width:40px}small{font-size:9px}h1{font-size:27px}}
 
-u{display:inline-block;width:25px;height:25px;border-radius:50%;background:#ffbb16;border:3px solid #ffe475;outline:2px solid #b46409;box-shadow:inset 2px 2px #e18a05}
+u{display:inline-grid;place-items:center;width:25px;height:25px;border-radius:50%;border:3px solid #f7bf4a;outline:2px solid #a9570c;box-shadow:inset 0 0 0 1px #ac5909;background:#df881b}
+u:before{content:"";width:44%;height:64%;background:#ffdb78;clip-path:polygon(0 21%,47% 0,78% 0,78% 83%,100% 85%,100% 100%,8% 100%,8% 85%,34% 83%,34% 31%,9% 40%)}
 #storeBtn{background:#ffca46;width:auto;padding:0 18px}
 dialog{background:#fffaf0;color:inherit;border:4px solid;border-radius:32px;box-shadow:0 7px;padding:0;text-align:center;width:min(560px,95vw,92vh);aspect-ratio:1;max-height:94vh;container-type:inline-size}
 dialog[open]{display:flex;flex-direction:column;justify-content:space-evenly}
@@ -860,7 +861,7 @@ function createBeach(T,scene,radius,palms,pads,markets){
   uniforms.uDawn.value=dawn;uniforms.uDark.value=dark
   for(const lamp of lamps)lamp.intensity=dark*7.7
  }
- return {beach,obstacles,hulls,stalls,update,grains,wood,light}
+ return {beach,obstacles,hulls,stalls,update,grains,wood,light,batch}
 }
 
 // One short offshore display per full minute of continuous night.
@@ -1515,8 +1516,8 @@ function fitBananaLegs({rig,legs}){
  return pose
 }
 function createRoyalOrbit(rig,centerY){
- // Center the orbit on the sphere and dip the front just below the pupil.
- const track=group(rig,0,centerY,0),radius=1.69
+ // Keep the orbit just above the sphere's center, with a dip at the front.
+ const track=group(rig,0,centerY+.05,0),radius=1.69
  track.rotation.set(.12,0,.035)
  ring(track,new T.MeshStandardMaterial({color:0xffc732,emissive:0x5f2a02,roughness:.3}),0,0,0,radius,.037)
  const planets=[]
@@ -1748,9 +1749,125 @@ const daylight={
  night:{sky:0x96b8ff,ground:0x967ba7,ambient:1.03,sun:0x92bfff,direct:1.07,position:new T.Vector3(23,36,-34),rim:0xb3d6ff,fill:.89,fog:0x233765}
 }
 const gold=0xffae04,glow=0xffe956
-const [coinFace,coinEdge]=[gold,glow].map(color=>new T.MeshStandardMaterial({
- color,roughness:.24,metalness:.21,emissive:0x652900,emissiveIntensity:.7
-}))
+// A single die stamps both sides. The relief texture is shared by all the coins.
+function mintCoin(){
+ const one=[[-76,75],[-9,119],[33,119],[33,-64],[65,-69],[65,-96],[-60,-96],[-60,-69],[-25,-64],[-25,53],[-61,32]]
+ const die=texture(c=>{
+  c.translate(256,256)
+  c.fillStyle='#777';c.fillRect(-256,-256,512,512)
+  function stamp(){
+   c.lineJoin='round'
+   c.lineWidth=7;c.strokeStyle='#393939';c.stroke()
+   c.lineWidth=3;c.strokeStyle='#999';c.stroke()
+   c.fillStyle='#eee';c.fill()
+  }
+  function circle(r,width,color){
+   c.beginPath();c.arc(0,0,r,0,2*Math.PI);c.lineWidth=width;c.strokeStyle=color;c.stroke()
+  }
+  circle(214,7,'#383838');circle(212,2,'#d4d4d4')
+  circle(185,5,'#484848');circle(182,2,'#ddd')
+  for(let i=0;i<56;i++){
+   const a=i*Math.PI/28
+   c.beginPath();c.arc(199*Math.cos(a),199*Math.sin(a),4.45,0,Math.PI*2);stamp()
+  }
+  // Paired laurel sprays, a small star and the recessed seat for the numeral.
+  for(const s of [-1,1]){
+   c.save();c.scale(s,1)
+   c.beginPath();c.arc(0,0,144,-.64,1.42);c.strokeStyle='#ddd';c.lineWidth=4;c.stroke()
+   for(let j=0;j<7;j++){
+    const a=1.27-j*.295
+    c.save();c.rotate(a);c.translate(144,0)
+    for(const side of [-1,1]){
+     c.beginPath();c.ellipse(side*11,-12,6.6,18,side*.62,0,Math.PI*2);stamp()
+    }
+    c.restore()
+   }
+   c.restore()
+  }
+  c.beginPath()
+  for(let k=0;k<10;k++){
+   const a=k*Math.PI/5,r=k%2?10:21
+   c.lineTo(r*Math.sin(a),-153-r*Math.cos(a))
+  }
+  c.closePath();stamp()
+  c.beginPath();one.forEach(([x,y])=>c.lineTo(x,-y));c.closePath()
+  c.lineWidth=15;c.strokeStyle='#555';c.stroke()
+  c.lineWidth=9;c.strokeStyle='#171717';c.stroke()
+ })
+ die.colorSpace=T.NoColorSpace;die.anisotropy=4
+ const metal=new T.ShaderMaterial({
+  extensions:{derivatives:true},
+  uniforms:{die:{value:die},sunDir:{value:sun.position},night:{value:0},dawn:{value:0},
+   mist:{value:scene.fog.color},nearFog:{value:scene.fog.near},farFog:{value:scene.fog.far}},
+  vertexShader:`
+   uniform vec3 sunDir;
+   varying vec3 p,n,lightDir;
+   varying float turns,depth;
+   void main(){
+    p=position;
+    n=normal;
+    turns=uv.x;
+    lightDir=normalize(sunDir)*mat3(modelMatrix);
+    vec4 view=modelViewMatrix*vec4(position,1.);
+    depth=-view.z;
+    gl_Position=projectionMatrix*view;
+   }`,
+  fragmentShader:`
+   uniform sampler2D die;
+   uniform vec3 mist;
+   uniform float night,dawn,nearFog,farFog;
+   varying vec3 p,n,lightDir;
+   varying float turns,depth;
+   float relief(vec2 uv){return texture2D(die,uv).r;}
+   void main(){
+    float radius=length(p.xy),side=sign(p.z);
+    float ridges=turns*96.;
+    float detail=1.-smoothstep(.2,.62,fwidth(ridges));
+    vec3 normal=normalize(n);
+    float tone;
+    if(radius<.364 && abs(p.z)<.062){
+     // Mirror the back stamp so the denomination reads correctly on both sides.
+     vec2 uv=p.xy*vec2(side,1.)/.86+.5;
+     vec2 stepUV=vec2(.0039,0.);
+     float h=relief(uv);
+     vec2 slope=vec2(relief(uv-stepUV)-relief(uv+stepUV),
+                     relief(uv-stepUV.yx)-relief(uv+stepUV.yx));
+     float grain=fract(sin(dot(floor(uv*530.),vec2(43.63,79.13)))*1743.431)-.5;
+     normal.xy+=slope*vec2(side,1.);
+     tone=.26+.38*smoothstep(.09,.47,h)+.28*smoothstep(.48,.93,h)+grain*.045;
+    }else if(radius>.428){
+     // Fade the grooves at a distance to avoid flicker.
+     float a=6.283185*ridges;
+     normal.xy+=vec2(-normal.y,normal.x)*sin(a)*detail*.7;
+     tone=.64+.15*cos(a)*detail;
+    }else if(radius<.26){
+     tone=.98;
+    }else{
+     tone=.36+.51*smoothstep(0.,.011,abs(radius-.373));
+    }
+    // Matte gold with soft diffuse shading on the stamped relief.
+    vec3 N=normalize(normal);
+    tone+=.085*dot(N,lightDir)+.075*N.y;
+    vec3 gold=mix(vec3(.42,.18,.036),vec3(.885,.546,.092),smoothstep(.1,.7,tone));
+    gold=mix(gold,vec3(.99,.79,.31),smoothstep(.65,1.04,tone));
+    gold*=vec3(1.,1.-.075*dawn,1.-.17*dawn)-night*vec3(.18,.23,.17);
+    gl_FragColor=vec4(mix(gold,pow(mist,vec3(1./2.2)),smoothstep(nearFog,farFog,depth)),1.);
+   }`
+ })
+ // Turn the cross section around the axle, including the lip and rounded bevel.
+ const profile=[[0,.059],[.35,.059],[.367,.059],[.373,.056],[.38,.059],[.39,.074],
+  [.399,.078],[.411,.078],[.422,.073],[.429,.062],[.43,.05]]
+ const outline=[...profile,...profile.slice().reverse().map(([r,z])=>[r,-z])]
+ const blank=new T.LatheGeometry(outline.reverse().map(([r,z])=>new T.Vector2(r,z)),72)
+ blank.rotateX(Math.PI/2)
+ const model=new T.Mesh(blank,metal)
+ const numeral=new T.Shape(one.map(([x,y])=>new T.Vector2(x*.86/512,y*.86/512)))
+ const raised=new T.ExtrudeGeometry(numeral,{depth:.012,bevelSegments:2,bevelSize:.005,bevelThickness:.005})
+ raised.translate(0,0,.06)
+ for(const angle of [0,Math.PI])mesh(model,raised,metal,0,0,0).rotation.y=angle
+ return model
+}
+const coinModel=mintCoin()
 const skyMix={dawn:0,dark:0}
 const tint=new T.Color()
 function paintSky(){
@@ -1766,8 +1883,8 @@ function paintSky(){
  ambient.intensity=light('ambient');sun.intensity=light('direct');backlight.intensity=light('fill')
  sun.position.set(0,0,0)
  phases.forEach((phase,i)=>sun.position.addScaledVector(phase.position,weights[i]))
- coinFace.emissiveIntensity=.7+dark*1.3
- coinEdge.emissive.setHex(0x652900).lerp(tint.setHex(0xffc439),dark*.76)
+ coinModel.material.uniforms.night.value=dark
+ coinModel.material.uniforms.dawn.value=dawn
  island.light(dawn,dark)
 }
 function setPeriod(period,animate){
@@ -1990,12 +2107,7 @@ browse.onclick=()=>{if(nearbyMarket)openShop(nearbyMarket)}
 closeBtn.onclick=doneBtn.onclick=()=>shop.close()
 shop.onclose=()=>{onblur();storeBtn.blur();browse.blur();market=null}
 let coins=[[-3,0],[3,0],[1.45,-3.5],[-1,-7],[3,3],[-3,3],[0,6],[5,7],[-9,4],[11,0],[1,-12],[-12,-1],...Array.from({length:19},(_,j)=>[22*Math.cos(j*.331),22*Math.sin(j*.331)]),...Array.from({length:32},(_,j)=>[36*Math.cos(j*Math.PI/16),36*Math.sin(j*Math.PI/16)]),...pads].map(([x,z,y=0])=>{
- let o=group(scene,x,y+1,z)
- cyl(o,coinFace,0,0,0,.43,.43,.16).rotation.x=Math.PI/2
- for(let s of [-1,1]){
- ring(o,coinEdge,0,0,.078*s,.355,.054).rotation.x=0
- box(o,coinEdge,0,0,.096*s,.094,.42,.052).rotation.z=-.14
- }
+ const o=put(scene,coinModel.clone(),x,y+1,z)
  let shade=shadow(x,z,1.2,.78);shade.position.y+=y
  return {o,shade,y,ready:0}
 })
@@ -2023,14 +2135,67 @@ function award(at,amount){
 // Practice opponents
 const hurtInk=new T.MeshStandardMaterial({color:white})
 const eyeInk=new T.MeshBasicMaterial({color:0x120e17})
-let people=[[4.9,1.8],[-4,-4],[2,-8],[-7,4],[8,0],[0,11],[14,-9],[-15,10],[6,-17],[-10,-15],[10,14],[-3,19],[16,-15],[27,-15],[-23,-11],[-20,26],[10,22],[-15,-23],[-31,8],[30,7],[1,-28]].map(([x,z],i)=>{
- let o=group(scene,x,0,z),skin=[0xe79a67,0x965638,0xffc395][i%3],shirt=[pink,0x00a7bc,0x9460ef][i%3]
- cyl(o,shirt,0,1.19,0,.46,.41,.83)
- cyl(o,0x283860,0,.73,0,.43,.45,.33)
+// Mix outfits and hairstyles independently so the same look doesn't repeat.
+function beachGirl(o,skin,index){
+ const style=['buns','bob','sunhat','ponytail'][index%4]
+ const [fabric,trim]=[[0x04bcae,0xffdf57],[0xff5b71,0xffe3aa],[0x9061ec,0x9bfff1],
+  [0xff922e,0xfff5cb],[0x328bea,0xffce50]][index%5]
+ const hair=[0x311e31,0x822f25,0xb76324,0x41222a,0x542c20][(index*3)%5]
+ if(style==='ponytail'){
+  cyl(o,fabric,0,1.19,0,.45,.4,.83)
+  cyl(o,trim,0,1,0,.423,.42,.075)
+  cyl(o,0x38417b,0,.73,0,.43,.45,.33)
+ }else{
+  cyl(o,fabric,0,1.29,0,.44,.36,.62)
+  cyl(o,fabric,0,.78,0,.36,.54,.44)
+  cyl(o,trim,0,1,0,.378,.384,.075)
+  cyl(o,white,0,.65,0,.499,.518,.044)
+ }
  ball(o,skin,0,2,0,.53,.56,.51)
- ball(o,0x472531,0,2.20,-.09,.55,.39,.51)
- cyl(o,shirt,0,2.49,0,.39,.56,.24)
- ball(o,shirt,0,2.39,.28,.59,.063,.54)
+ const long=style==='bob'||style==='sunhat'
+ ball(o,hair,0,2.15,-.106,.565,.466,.525)
+ if(long)ball(o,hair,0,1.98,-.21,.566,.59,.46)
+ for(const s of [-1,1]){
+  ball(o,hair,s*.448,long?1.99:2.14,.052,.142,long?.46:.254,.277)
+  if(style==='buns'){
+   ball(o,trim,s*.387,2.373,-.09,.21,.116,.202).rotation.z=-s*.78
+   ball(o,hair,s*.489,2.462,-.113,.231,.233,.229)
+  }
+ }
+ // Parted bangs leave the eyes and the noon sunglasses unobstructed.
+ ball(o,hair,-.18,2.37,.333,.345,.141,.183).rotation.z=.38
+ ball(o,hair,.298,2.344,.31,.248,.137,.174).rotation.z=-.53
+ if(style==='ponytail'){
+  ball(o,trim,0,2.38,-.48,.18,.169,.172)
+  ball(o,hair,0,2.143,-.622,.213,.395,.187).rotation.x=.31
+ }else if(style==='sunhat'){
+  cyl(o,0xffda83,0,2.447,0,.72,.745,.065)
+  cyl(o,0xffcb6a,0,2.559,0,.398,.51,.21)
+  cyl(o,fabric,0,2.505,0,.476,.519,.078)
+ }
+ const flower=group(o,-.448,style==='sunhat'?2.27:2.31,.436)
+ flower.rotation.set(-.21,-.53,0)
+ if(style==='sunhat')flower.scale.setScalar(.82)
+ for(let k=0;k<5;k++){
+  const a=k*Math.PI*2/5
+  ball(flower,white,.084*Math.sin(a),.084*Math.cos(a),0,.055,.086,.034).rotation.z=-a
+ }
+ ball(flower,0xffb721,0,0,.035,.062)
+ // Merge the static pieces before attaching the animated face and limbs.
+ island.batch(o)
+}
+let people=[[4.9,1.8],[-4,-4],[2,-8],[-7,4],[8,0],[0,11],[14,-9],[-15,10],[6,-17],[-10,-15],[10,14],[-3,19],[16,-15],[27,-15],[-23,-11],[-20,26],[10,22],[-15,-23],[-31,8],[30,7],[1,-28]].map(([x,z],i)=>{
+ const o=group(scene,x,0,z),skin=[0xe79a67,0x965638,0xffc395][i%3]
+ if(i%2===1)beachGirl(o,skin,(i-1)/2)
+ else{
+  const shirt=[pink,0x00a7bc,0x9460ef][i%3]
+  cyl(o,shirt,0,1.19,0,.46,.41,.83)
+  cyl(o,0x283860,0,.73,0,.43,.45,.33)
+  ball(o,skin,0,2,0,.53,.56,.51)
+  ball(o,0x472531,0,2.20,-.09,.55,.39,.51)
+  cyl(o,shirt,0,2.49,0,.39,.56,.24)
+  ball(o,shirt,0,2.39,.28,.59,.063,.54)
+ }
  const sunglasses=group(o,0,0,0)
  box(sunglasses,black,0,2.09,.48,.79,.07,.07)
 
