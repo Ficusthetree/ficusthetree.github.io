@@ -162,7 +162,7 @@ function createBeach(T,scene,radius,palms,pads,markets){
  const tau=Math.PI*2,V=T.Vector3
  let seed=3244
  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
- const surfaces=[],obstacles=[],crowns=[],birds=[],boats=[]
+ const surfaces=[],obstacles=[],crowns=[],birds=[],boats=[],hulls=[]
  const plain=new Map()
  function mat(c){
   if(c.isMaterial)return c
@@ -375,7 +375,10 @@ function createBeach(T,scene,radius,palms,pads,markets){
  for(const [x,z,k] of [[-17,-56,1],[19,-58,.72],[55,-15,1.3],[-58,4,1.25]]){
   const boat=node(scene,x,0,z);boat.scale.setScalar(k)
   egg(boat,0xfaf0df,0,.21,0,2.2,.48,.71)
-  egg(boat,0x194174,0,.06,0,2.24,.26,.72)
+  const hull=egg(boat,0x194174,0,.06,0,2.24,.26,.72)
+  // The hull rocks vertically, but its long axis stays along world X.
+  const half=(hull.scale.x-hull.scale.z)*k
+  hulls.push({left:x-half,right:x+half,z,radius:hull.scale.z*k+.035})
   pole(boat,0x73513e,[0,0,0],[0,5.9,0],.055)
   for(const s of [-1,1]){
    const points=[new T.Vector3(s*.1,.85,0),new T.Vector3(s*1.92,.85,0),new T.Vector3(s*.1,s===1?4.6:5.8,0)]
@@ -473,12 +476,6 @@ function createBeach(T,scene,radius,palms,pads,markets){
   const map=new T.CanvasTexture(sign);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
   make(root,new T.PlaneGeometry(4.08,.906),new T.MeshBasicMaterial({map}),0,3.71,.68)
   batch(root)
-  // Keep the player visible when the fixed camera passes behind a roof.
-  for(const o of root.children){
-   const solid=o.material,ghost=solid.clone()
-   ghost.transparent=true;ghost.opacity=.13;ghost.depthWrite=false
-   o.userData={solid,ghost}
-  }
   for(const offset of [-1.22,0,1.22]){
    solid(x+Math.cos(yaw)*offset,z-Math.sin(yaw)*offset,1.24,4.3)
   }
@@ -486,15 +483,6 @@ function createBeach(T,scene,radius,palms,pads,markets){
  }
  const stalls=markets.map(stall)
  const lamps=markets.map(({x,z,yaw})=>add(scene,new T.PointLight(0xffb765,0,6.8,1.7),x+1.88*Math.sin(yaw),2.29,z+1.88*Math.cos(yaw)))
- function updateStalls(p){
-  for(const root of stalls){
-   const dz=root.position.z-p.z
-   const fade=dz>0&&dz<10&&Math.abs(p.x-root.position.x)<3.1&&p.y+dz*.37<3.93
-   if(root.userData.faded===fade)continue
-   root.userData.faded=fade
-   for(const o of root.children)o.material=fade?o.userData.ghost:o.userData.solid
-  }
- }
  // A folded leaf with split, drooping edges and a lighter central vein.
  function blade(parent,length,width,lift,droop,color,split=true){
   const g=new T.BufferGeometry(),pos=[],tints=[],idx=[]
@@ -844,7 +832,6 @@ function createBeach(T,scene,radius,palms,pads,markets){
   tracks.push(print)
  }
  function update(t,p,facing,walking,swimming,hovering){
-  updateStalls(p)
   uniforms.uTime.value=t
   for(let j=0;j<crowns.length;j++){
    const crown=crowns[j]
@@ -873,7 +860,7 @@ function createBeach(T,scene,radius,palms,pads,markets){
   uniforms.uDawn.value=dawn;uniforms.uDark.value=dark
   for(const lamp of lamps)lamp.intensity=dark*7.7
  }
- return {beach,obstacles,update,grains,wood,light}
+ return {beach,obstacles,hulls,stalls,update,grains,wood,light}
 }
 
 // One short offshore display per full minute of continuous night.
@@ -2076,6 +2063,68 @@ function lightActor(o){
 }
 player.traverse(lightActor)
 for(const d of people)d.o.traverse(lightActor)
+// Draw the player's silhouette only where it overlaps a shop in front of them.
+function createShopOutline(){
+ const actorLayer=1,shopLayer=2
+ for(const root of island.stalls)root.traverse(o=>o.layers.enable(shopLayer))
+ const markActor=o=>o.layers.enable(actorLayer)
+ const mask=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
+ const backdrop=new T.Color(0),ink=new T.MeshBasicMaterial({fog:false,depthTest:false})
+ const resolution=new T.Vector2(),pixel=new T.Vector2()
+ const outline=new T.ShaderMaterial({
+  uniforms:{silhouette:{value:mask.texture},resolution:{value:resolution},pixel:{value:pixel}},
+  transparent:true,depthTest:false,depthWrite:false,
+  vertexShader:`
+   void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}
+  `,
+  fragmentShader:`
+   uniform sampler2D silhouette;
+   uniform vec2 resolution, pixel;
+   float edge(vec2 uv,float center,float radius){
+    float strength=0.0;
+    for(int i=0;i<8;i++){
+     float a=float(i)*0.78539816;
+     vec2 sampleAt=uv+vec2(cos(a),sin(a))*pixel*radius;
+     strength=max(strength,abs(center-texture2D(silhouette,sampleAt).r));
+    }
+    return smoothstep(.08,.93,strength);
+   }
+   void main(){
+    vec2 uv=gl_FragCoord.xy/resolution;
+    float center=texture2D(silhouette,uv).r;
+    float rim=edge(uv,center,3.1);
+    if(rim<.01)discard;
+    vec3 color=mix(vec3(.16,.075,.22),vec3(1.0,.98,.79),edge(uv,center,1.7));
+    gl_FragColor=vec4(color,rim);
+   }
+  `
+ })
+ return function draw(){
+  if(buried||p.y>4.4||!markets.some(m=>m.z>p.z&&m.z-p.z<12&&Math.abs(p.x-m.x)<5))return
+  const background=scene.background,layers=cam.layers.mask,autoUpdate=scene.matrixWorldAutoUpdate
+  const material=scene.overrideMaterial,autoClear=r.autoClear
+  characters[save.active].traverseVisible(markActor)
+  r.getDrawingBufferSize(resolution)
+  r.getSize(pixel)
+  mask.setSize(pixel.x,pixel.y)
+  const width=touchMode.matches?.78:1
+  pixel.set(width/pixel.x,width/pixel.y)
+  // Both passes can reuse the transforms computed for the main frame.
+  scene.matrixWorldAutoUpdate=false
+  try{
+   scene.background=backdrop;scene.overrideMaterial=ink;cam.layers.set(actorLayer)
+   r.setRenderTarget(mask);r.render(scene,cam)
+   // Only shop geometry receives the stroke, even under overhanging leaves.
+   r.setRenderTarget(null);r.autoClear=false
+   scene.background=null;scene.overrideMaterial=outline;cam.layers.set(shopLayer)
+   r.render(scene,cam)
+  }finally{
+   r.setRenderTarget(null);r.autoClear=autoClear;cam.layers.mask=layers
+   scene.background=background;scene.overrideMaterial=material;scene.matrixWorldAutoUpdate=autoUpdate
+  }
+ }
+}
+const drawShopOutline=createShopOutline()
 let grounded=true,zoom=1,targetZoom=1,cooldown=0,clock=new T.Clock(),time=0
 function zoomBy(factor){targetZoom=T.MathUtils.clamp(targetZoom*factor,.59,1.92)}
 r.domElement.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*.001))}
@@ -2122,6 +2171,36 @@ function resolve(q,dx,dz,r){
  }
 }
 function canSwim(){return save.active===0||save.active===2||save.active===6}
+// Keep a swimmer outside the rounded hull, with room to turn or boost.
+const hullWall=new T.Plane()
+function avoidBoats(limit){
+ const swimmer=save.active===0?2.28:save.active===2?1.77:1.56
+ const wings=save.gear.wings
+ const size=Math.max(swimmer,wings==='drake'&&save.active!==2?2.5:wings?2.12:0)
+ hullWall.constant=Infinity
+ for(const {left,right,z,radius} of island.hulls){
+  const x=T.MathUtils.clamp(p.x,left,right)
+  const dx=p.x-x,dz=p.z-z,dist=Math.hypot(dx,dz)
+  if(dist>radius+9)continue
+  let nx=dx/(dist||1),nz=dz/(dist||1)
+  const clearance=radius+size
+  if(dist<clearance){
+   const normal=x*nx+z*nz+clearance
+   if(dist<.0001||normal>=limit){
+    // A character change can leave too little room on the offshore side.
+    nx=0;nz=-Math.sign(z)
+    p.z=z+nz*clearance
+   }else{
+    // Slide along the hull tangent, clipped to the circular ocean boundary.
+    const extent=Math.sqrt(Math.max(0,limit*limit-normal*normal))
+    const tangent=T.MathUtils.clamp(p.z*nx-p.x*nz,-extent,extent)
+    p.x=normal*nx-tangent*nz
+    p.z=normal*nz+tangent*nx
+   }
+  }
+  hullWall.setComponents(nx,0,nz,-x*nx-z*nz-radius)
+ }
+}
 function confine(){
  const sharkMode=save.active===0
  const sx=Math.sin(facing),sz=Math.cos(facing)
@@ -2136,6 +2215,7 @@ function confine(){
  const limit=canSwim()?beachRadius+18:beachRadius-1.12
  let radius=Math.hypot(p.x,p.z)
  if(radius>limit){p.x*=limit/radius;p.z*=limit/radius}
+ if(canSwim())avoidBoats(limit)
 }
 function spawn(d){
  setFrozen(d,false)
@@ -2580,6 +2660,8 @@ function createTentacles(){
   const dist=Math.hypot(x,z)
   const belly=p.y+characters[6].position.y+.66-.29*smooth(dist,.24,.79)
   point.set(p.x+x,Math.max(.035,T.MathUtils.lerp(belly,height,smooth(dist,1.15,2.38))),p.z+z)
+  const gap=hullWall.distanceToPoint(point)
+  if(gap<.23)point.addScaledVector(hullWall.normal,.23-gap)
  }
  function segment(radius){
   transform.position.lerpVectors(last,point,.5)
@@ -2603,7 +2685,10 @@ function createTentacles(){
    tone(188)
   }
   const arc=impact?0:1.02-1.4*smooth(age,.10,.32)
-  const length=T.MathUtils.lerp(1.32,action.length||4,reach)
+  // Shorten a head-on swipe so the front pair doesn't flatten against a hull.
+  const towardHull=-hullWall.normal.x*Math.sin(facing)-hullWall.normal.z*Math.cos(facing)
+  const room=towardHull>0?(hullWall.distanceToPoint(p)-.24)/towardHull:Infinity
+  const length=T.MathUtils.lerp(1.32,Math.min(action.length||4,room),reach)
   for(const leg of frontPair){
    leg.visible=false
    const root=leg.rotation.y,side=Math.sign(root)
@@ -3041,6 +3126,7 @@ function frame(){
  finTrail.update(t,save.active===0&&moving&&t<powerEnd)
  fireworks.update(now,Math.min(devicePixelRatio,touchMode.matches?1.2:1.5))
  r.render(scene,cam)
+ drawShopOutline()
 }
 frame()
 
