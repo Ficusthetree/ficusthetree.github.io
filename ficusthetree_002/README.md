@@ -12,6 +12,6 @@ Collect coins around the island and unlock nine characters at the beach shop. Vi
 | Use power | Q | Tap the named power |
 | Zoom | Scroll | + or − |
 | Browse accessories | E near a shop | Tap Browse |
-| Fly as Pizzalien | R, then Space to climb | Fly, then Climb |
+| Fly as Pizzalien or Orb Majesty | R to fly or land, Space to climb | Fly, Climb, Land |
 
 Progress is saved in the current browser when local storage is available.
