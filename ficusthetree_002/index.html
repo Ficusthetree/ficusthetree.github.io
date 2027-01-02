@@ -1636,9 +1636,10 @@ for(const [j,[name,price,damage,verb,power,color]] of additions.entries()){
  }
  if(j===3){
  for(let i=0;i<8;i++){
- const leg=group(rig,0,.66,0);leg.rotation.y=i*Math.PI/4;parts.push(leg)
- tube(leg,0xff695d,[[.24,0,0],[.69,-.33,0],[1,-.51,0],[1.32,-.37,0]],.135)
- ball(leg,0xff695d,1.32,-.37,0,.135)
+ // +Z faces forward. Straddle the centerline with a tentacle under each eye.
+ const leg=group(rig,0,.66,0);leg.rotation.set(0,(i-3.5)*Math.PI/4,0,'YXZ');parts.push(leg)
+ tube(leg,0xff695d,[[0,0,.24],[0,-.33,.69],[0,-.51,1],[0,-.37,1.32]],.135)
+ ball(leg,0xff695d,0,-.37,1.32,.135)
  }
  ball(rig,0xff7770,0,1.42,0,.94,.87,.88)
  eyes(rig,.34,1.52,.79);ball(rig,black,0,1.24,.871,.12,.14,.078)
@@ -2536,6 +2537,7 @@ function createTentacles(){
  arms.frustumCulled=false;arms.visible=false;arms.castShadow=true
  scene.add(arms)
  const legs=extras[3].parts
+ const frontPair=legs.filter(leg=>Math.abs(leg.rotation.y)<Math.PI/4)
  const transform=new T.Object3D(),point=new T.Vector3(),last=new T.Vector3()
  let strands=[],start=0
  function clear(){arms.visible=false;strands=[];legs.forEach(l=>l.visible=true)}
@@ -2602,13 +2604,15 @@ function createTentacles(){
   }
   const arc=impact?0:1.02-1.4*smooth(age,.10,.32)
   const length=T.MathUtils.lerp(1.32,action.length||4,reach)
-  for(const side of [-1,1]){
-   trace(.32*Math.sin(facing+side*Math.PI/4),0,.32*Math.cos(facing+side*Math.PI/4))
+  for(const leg of frontPair){
+   leg.visible=false
+   const root=leg.rotation.y,side=Math.sign(root)
+   trace(.32*Math.sin(facing+root),0,.32*Math.cos(facing+root))
    last.copy(point)
    for(let j=1;j<=segments;j++){
     const u=j/segments
-    const spread=T.MathUtils.lerp(Math.PI/4,arc*u+.92*(1-u),reach)
-    const angle=turn(facing,action.aim,reach)+side*spread
+    const spread=T.MathUtils.lerp(root,side*(arc*u+.92*(1-u)),reach*smooth(u,0,.28))
+    const angle=facing+spread
     const height=p.y+.26+reach*(.84+side*.2+.12*Math.sin(Math.PI*u))
     const dist=.32+(length-.32)*u
     trace(dist*Math.sin(angle),height,dist*Math.cos(angle))
@@ -2621,7 +2625,7 @@ function createTentacles(){
   const swiping=swipeAge<.6
   arms.visible=false
   if(save.active!==6)return
-  legs.forEach((l,k)=>l.visible=!(swiping&&(k===1||k===7)))
+  legs.forEach(l=>l.visible=true)
   if(!strands.length&&!swiping)return
   const age=t-start,extend=smooth(age,0,.29)*(1-smooth(age,1.16,1.55))
   const wrap=smooth(age,.27,.49)*(1-smooth(age,1.02,1.23))
@@ -2917,7 +2921,7 @@ function updatePowers(t,moving,water){
   const afloat=water&&grounded
   o.position.y=afloat?-.47+.055*Math.sin(t*3):o.position.y
   parts.forEach((l,k)=>{
-   l.rotation.z=(afloat?.19:0)+(afloat&&!moving?0:(afloat?.19:.08)*Math.sin(t*(afloat?10:6)+k))
+   l.rotation.x=-((afloat?.19:0)+(afloat&&!moving?0:(afloat?.19:.08)*Math.sin(t*(afloat?10:6)+k)))
   })
   return
  }
