@@ -2164,8 +2164,10 @@ function burst(at,n){
  gsap.to(part.scale,{x:0,y:0,z:0,duration:.34,delay:.08,onComplete:()=>scene.remove(part)})
  }
 }
-function award(at,amount){
- total+=amount;sync();burst(at,16)
+function award(at,amount,feedback=true){
+ total+=amount;sync()
+ if(!feedback)return
+ burst(at,16)
  tone(780);gsap.delayedCall(.07,()=>tone(1240))
  let v=at.clone().project(cam),x=(1+v.x)*innerWidth/2,y=(1-v.y)*innerHeight/2
  let dest=score.getBoundingClientRect(),dot=document.createElement('u')
@@ -2455,16 +2457,16 @@ function spawn(d){
  d.health=100;d.bar.scale.x=1;d.bar.position.x=0
  d.o.position.set(d.x,0,d.z);d.stop=0;d.lastHit=-10;d.kick.set(0,0,0)
 }
-function hit(d,damage=damageFor(save.active)){
+function hit(d,damage=damageFor(save.active),feedback=true){
  if(!d.o.visible||d.health<=0)return
  const at=d.o.position.clone();at.y+=1.35
- burst(at,12);tone(178)
+ if(feedback){burst(at,12);tone(178)}
  d.stop=time+.92;d.lastHit=time
  if(!d.frozen)d.kick.copy(d.o.position).sub(p).setY(0).normalize().multiplyScalar(4.5)
  d.health=Math.max(0,d.health-damage)
  if(!d.frozen)d.heading=Math.atan2(p.x-d.o.position.x,p.z-d.o.position.z)
  if(!d.health){
- award(at,2);d.ready=time+6;d.fade=time+.48
+ award(at,2,feedback);d.ready=time+6;d.fade=time+.48
  }
 }
 function nearby(reach){
@@ -3095,8 +3097,8 @@ function createPeelingBanana(){
 const peelingBanana=createPeelingBanana()
 
 function createMeteorStorm(){
- const pool=[],radius=1.65,fall=.72,after=.38
- let count=0,start=0
+ const pool=[],size=1.7,radius=3.15,fall=.72,wave=1.8,after=.74
+ let count=0,start=0,rumble
  // Separate the stone facets slightly to expose a hot core in the cracks.
  const stone=new T.IcosahedronGeometry(.6,1),crust=stone.clone()
  const vertices=crust.attributes.position,center=new T.Vector3(),v=new T.Vector3()
@@ -3128,10 +3130,77 @@ function createMeteorStorm(){
  const trail=new T.Mesh(plume,flame)
  mesh(trail,plume,flame,0,.18,0).scale.set(.63,1.24,.63)
  const rim=new T.RingGeometry(.91,1,48),core=new T.RingGeometry(.855,.91,48)
- const flash=new T.CylinderGeometry(1,.55,1,30,1,true)
- for(let i=0;i<=30;i++)flash.attributes.position.setY(i,-.5+(i%2?.15:.7+.3*Math.sin(i*4)))
+ const groundGlow=texture(c=>{
+  const g=c.createRadialGradient(128,128,0,128,128,128)
+  for(const [at,color] of [[0,'#fffad4'],[.52,'#ff8724a0'],[.79,'#ff430255'],[.89,'#ff9d18'],[.92,'#ffffae'],[1,'#ff580000']])g.addColorStop(at,color)
+  c.fillStyle=g;c.fillRect(0,0,256,256)
+ },256,256)
+ const plane=new T.PlaneGeometry(2,2),chunk=new T.IcosahedronGeometry(1,2)
+ const hot=new T.MeshBasicMaterial({vertexColors:true}),pose=new T.Object3D(),tint=new T.Color()
+ const whiteHot=new T.Color(0xfffbc1),orange=new T.Color(0xff4a0d),ash=new T.Color(0x523439)
+ // Shade each billow from a white-hot base to a cooler red outer edge.
+ const shades=[]
+ for(let j=0;j<chunk.attributes.position.count;j++){
+  v.fromBufferAttribute(chunk.attributes.position,j)
+  const h=v.y+.13*v.x+.06*Math.sin(8*v.z)
+  tint.copy(whiteHot).lerp(orange,smooth(h,-.42,.54)).lerp(ash,smooth(h,.42,1.12))
+  shades.push(...tint.toArray())
+ }
+ chunk.setAttribute('color',new T.Float32BufferAttribute(shades,3))
+ // One instanced draw per impact for the fireball, flying rock and embers.
+ const lobes=11,particles=lobes+28
+ function explode({cloud,shock},u,seed){
+  const wavefront=radius*(.18+1.04*(1-(1-u)**4))
+  shock.scale.setScalar(2*wavefront)
+  shock.material.opacity=(1-u)**2
+  for(let i=0;i<particles;i++){
+   const angle=i*2.4+seed,variation=.5+.5*Math.sin(35*i+seed)
+   let r,y
+   if(i<lobes){
+    const t=Math.min(1,u*(1.2+.55*variation))
+    const expand=1-(1-t)**5
+    r=i?expand*(.7+variation):0
+    y=.46+expand*(i%3===0?1.28:.46)+t*.94
+    const scale=(i?.72+variation*.43:1.45)*(.5+.5*expand)*(1-smooth(t,.27,1))
+    pose.scale.set(scale,scale*(1+variation*.32),scale)
+    pose.rotation.set(.18*Math.sin(angle),angle,.4*t,'YXZ')
+    tint.setRGB(1,1+2*(1-t)**5,1).lerp(orange,smooth(t,.25,.78)).lerp(ash,smooth(t,.5,.94))
+   }else{
+    // Each fragment follows its own ballistic arc and cools on the way down.
+    const t=Math.min(1,u*(1+.56*variation)),height=.84+3*variation
+    r=(.37+1-(1-t)**2)*(1.85+1.35*Math.cos(i*12.3)**2)
+    y=(1-t)*(.34+4*t*height)
+    const width=(1-t)*(i%4?.085:.22)
+    pose.scale.set(width,width*(i%4?6.2:1.24),width)
+    pose.rotation.set(Math.atan2(5.2*(1-t),4*height*(1-2*t)),angle,i%4?0:t*9,'YXZ')
+    tint.copy(i%4?whiteHot:orange).lerp(i%4?orange:ash,t)
+   }
+   pose.position.set(r*Math.sin(angle),y,r*Math.cos(angle))
+   pose.updateMatrix()
+   cloud.setMatrixAt(i,pose.matrix);cloud.setColorAt(i,tint)
+  }
+  cloud.instanceMatrix.needsUpdate=cloud.instanceColor.needsUpdate=true
+ }
+ function boom(distance){
+  if(muted||distance>=20)return
+  ctx??=new AudioContext()
+  if(!rumble){
+   rumble=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.42),ctx.sampleRate)
+   const samples=rumble.getChannelData(0)
+   let noise=0
+   for(let i=0;i<samples.length;i++){
+    const t=i/ctx.sampleRate
+    noise=.91*noise+.09*(Math.random()*2-1)
+    samples[i]=(.16*Math.sin(2*Math.PI*t*(107-110*t))+.82*noise)*Math.exp(-11*t)
+   }
+  }
+  const source=ctx.createBufferSource(),gain=ctx.createGain()
+  source.buffer=rumble;gain.gain.value=1-distance/20
+  source.connect(gain).connect(ctx.destination);source.start()
+ }
  function make(){
   const root=group(scene,0,0,0),flight=group(root,0,0,0)
+  flight.scale.setScalar(size)
   const meteor=mesh(flight,crust,rock,0,0,0)
   mesh(meteor,stone,fire,0,0,0)
   const tail=trail.clone()
@@ -3139,8 +3208,13 @@ function createMeteorStorm(){
   const mark=mesh(root,rim,warning,0,.034,0)
   mark.rotation.x=-Math.PI/2
   mesh(mark,core,fire,0,0,0)
-  const splash=mesh(root,flash,fire,0,0,0)
-  return {root,flight,meteor,tail,mark,splash}
+  const blast=group(root,0,0,0)
+  const shock=mesh(blast,plane,new T.MeshBasicMaterial({map:groundGlow,transparent:true,depthWrite:false}),0,.045,0)
+  shock.rotation.x=-Math.PI/2
+  const cloud=new T.InstancedMesh(chunk,hot,particles)
+  cloud.boundingSphere=new T.Sphere(new T.Vector3(0,1.5,0),5)
+  blast.add(cloud)
+  return {root,flight,meteor,tail,mark,blast,cloud,shock}
  }
  function clear(){
   for(let k=0;k<count;k++)pool[k].root.visible=false
@@ -3148,17 +3222,20 @@ function createMeteorStorm(){
  }
  function cast(){
   clear();start=time
-  const targets=people.filter(d=>d.health&&d.o.visible&&d.o.position.distanceTo(p)<=7)
-  count=Math.max(7,targets.length)
+  // Sweep the whole island from near to far, including when cast from the ocean.
+  const targets=people.filter(d=>d.health&&d.o.visible)
+   .sort((a,b)=>a.o.position.distanceToSquared(p)-b.o.position.distanceToSquared(p))
+  const extra=Math.max(0,7-targets.filter(d=>d.o.position.distanceToSquared(p)<81).length)
+  count=targets.length+extra
   for(let k=0;k<count;k++){
    const m=pool[k]??=make()
    m.root.visible=false;m.landed=false
-   m.delay=k*1.08/(count-1)
    m.target=targets[k]
+   m.delay=m.target?wave*k/Math.max(1,targets.length-1):wave*(k-targets.length+.5)/extra
    if(!m.target){
     // Fill the gaps between targets instead of piling strikes on the same spot.
     for(let n=0;n<12;n++){
-     const a=facing+(k+n)*2.4,r=3.8+((k+n)%3)*1.25
+     const a=facing+(k+n)*2.4,r=5.25+((k+n)%3)*1.35
      const x=p.x+r*Math.sin(a),z=p.z+r*Math.cos(a)
      m.root.position.set(x,floorAt(x,z),z)
      const crowded=pool.some((other,i)=>i<k&&
@@ -3166,14 +3243,16 @@ function createMeteorStorm(){
      if(!crowded)break
     }
    }
-   m.flight.rotation.z=-.32-.13*Math.sin(k*5)
+   // Approach from the outside so trails fan out around the player.
+   const x=m.target?.o.position.x??m.root.position.x
+   m.flight.rotation.z=(x<p.x?1:-1)*(.36+.13*Math.sin(k*5))
   }
  }
  function update(t){
   if(!count)return
   if(t>=powerEnd){clear();return}
   for(let k=0;k<count;k++){
-   const m=pool[k],{root,flight,meteor,tail,mark,splash,target}=m
+   const m=pool[k],{root,flight,meteor,tail,mark,blast,target}=m
    const age=t-start-m.delay
    root.visible=age>=0&&age<fall+after
    if(!root.visible)continue
@@ -3182,35 +3261,33 @@ function createMeteorStorm(){
     root.position.copy(target.o.position).setY(0)
     m.target=null
    }
-   flight.visible=age<fall
-   splash.visible=!flight.visible
+   mark.visible=flight.visible=age<fall
+   blast.visible=!flight.visible
    if(flight.visible){
     const u=Math.max(0,(age-.08)/(fall-.08)),height=(1-u)*(10+4*u)
-    mark.visible=true
     mark.scale.setScalar(radius*(.67+.33*smooth(age,0,.24)))
-    flight.position.set(-Math.tan(flight.rotation.z)*height,.47+height,0)
+    flight.position.set(-Math.tan(flight.rotation.z)*height,.6*size+height,0)
     meteor.rotation.set(7*age,k+4*age,0)
     tail.scale.y=.9+.12*Math.sin(43*age+k)
     tail.rotation.y=k+age*6
     tail.children[0].rotation.y=-age*10
    }else{
     if(!m.landed){
-     m.landed=true;tone(85)
+     m.landed=true
+     boom(root.position.distanceTo(p))
      for(const d of people){
       const q=d.o.position
-      if(d.health&&d.o.visible&&Math.hypot(q.x-root.position.x,q.z-root.position.z)<=radius)hit(d,d.health)
+      if(d.health&&d.o.visible&&Math.hypot(q.x-root.position.x,q.z-root.position.z)<=radius){
+       // Faraway knockouts still pay out, without a screen full of flying coins.
+       hit(d,d.health,q.distanceToSquared(p)<144)
+      }
      }
     }
-    const u=(age-fall)/after
-    const spread=radius*(.52+.64*Math.sqrt(u))
-    splash.scale.set(spread,1.65*(1-u)**2,spread)
-    splash.position.y=.5*splash.scale.y
-    mark.scale.setScalar(radius*(1+.25*u))
-    mark.visible=u<.44
+    explode(m,(age-fall)/after,k)
    }
   }
  }
- return {cast,update,clear}
+ return {cast,update,clear,duration:wave+fall+after}
 }
 const meteorStorm=createMeteorStorm()
 
@@ -3244,7 +3321,7 @@ function usePower(){
  if(time<powerReady)return
  const i=save.active
  if(i===1&&(!grounded||p.y>.01)){powerLabel.textContent='Stand on sand';return}
- powerReady=time+7;powerEnd=time+[2.7,3.6,5,.9,2.6,1,1.55,2,2.2][i]
+ powerReady=time+7;powerEnd=time+[2.7,3.6,5,.9,2.6,1,1.55,2,meteorStorm.duration][i]
  tone(330)
  if(i===1){buried=true;action=null;jumpBuffer=0}
  if(i===3){vy=wardrobe.jumpSpeed(13);grounded=false;grace=0;blast(4.5,0xa5ed48)}
